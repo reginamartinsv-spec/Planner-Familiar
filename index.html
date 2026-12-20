@@ -742,4 +742,99 @@ async function boot(){
 boot();
 })();
 </script>
+<style>
+#lock{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:16px;background:var(--bg);overflow:auto}
+#lock::before{content:"";position:fixed;inset:0;background:var(--bgimg) center/cover no-repeat;opacity:.55;z-index:-1}
+#lock .box{width:min(380px,100%);background:var(--surface);border:2px solid var(--edge);border-radius:16px;box-shadow:5px 5px 0 var(--pop);padding:22px}
+#lock h1{font-family:var(--font-display);font-weight:400;font-size:32px;margin:6px 0 2px}
+#lock p{margin:0 0 14px;color:var(--muted)}
+#lock label{display:grid;gap:4px;font-weight:800;font-size:13px;margin-bottom:10px}
+#lock input{font:inherit;color:var(--ink);background:var(--input);border:2px solid var(--line);border-radius:8px;padding:9px 10px;width:100%}
+#lock input:focus{border-color:var(--accent);outline:none}
+#lock .err{color:var(--crit);font-weight:800;min-height:1.3em;margin:0 0 8px}
+#lock .btn{width:100%;margin-top:2px}
+#lock .lnk{display:block;margin:12px auto 0;background:none;border:0;color:var(--muted);font:inherit;text-decoration:underline;cursor:pointer}
+#lock .note{font-size:12px;margin:12px 0 0}
+body.locked .shell{display:none}
+</style>
+<div id="lock" hidden><form class="box" id="lockForm" autocomplete="on" novalidate>
+<svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true"><circle cx="24" cy="30" r="15" fill="#d1332f" stroke="#1d1a22" stroke-width="2.5"/><path d="M24 16v29" stroke="#1d1a22" stroke-width="2.5"/><circle cx="24" cy="12" r="8" fill="#1d1a22"/><circle cx="16.5" cy="27" r="3" fill="#1d1a22"/><circle cx="31.5" cy="27" r="3" fill="#1d1a22"/></svg>
+<h1 id="lkTitle">Entrar</h1><p id="lkSub"></p>
+<label>E-mail<input id="lkEmail" type="email" autocomplete="username" required></label>
+<label>Senha<input id="lkPass" type="password" autocomplete="current-password" required></label>
+<label id="lkConfWrap" hidden>Repita a senha<input id="lkConf" type="password" autocomplete="new-password"></label>
+<p class="err" id="lkErr" role="alert"></p>
+<button class="btn primary" type="submit" id="lkBtn">Entrar</button>
+<button class="lnk" type="button" id="lkForgot" hidden>Esqueci a senha</button>
+<p class="note">Esta tela é só um bloqueio simples neste navegador. Ela não substitui um login com servidor.</p>
+</form></div>
+<script>
+(function(){
+var KEY='planner-acessos',SES='planner-sessao',MAX=2;
+var lock=document.getElementById('lock'),f=document.getElementById('lockForm');
+var $=function(i){return document.getElementById(i);};
+function load(){try{return JSON.parse(localStorage.getItem(KEY)||'[]')||[];}catch(e){return [];}}
+function save(a){try{localStorage.setItem(KEY,JSON.stringify(a));return true;}catch(e){return false;}}
+function ses(v){try{if(v===undefined)return sessionStorage.getItem(SES);if(v)sessionStorage.setItem(SES,v);else sessionStorage.removeItem(SES);}catch(e){}}
+function cyrb(s){var h1=0xdeadbeef,h2=0x41c6ce57;for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677);}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return (4294967296*(2097151&h2)+(h1>>>0)).toString(16);}
+async function hash(p,salt){
+  try{
+    if(window.crypto&&crypto.subtle){
+      var k=await crypto.subtle.importKey('raw',new TextEncoder().encode(p),'PBKDF2',false,['deriveBits']);
+      var b=await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode(salt),iterations:150000,hash:'SHA-256'},k,256);
+      return Array.from(new Uint8Array(b)).map(function(x){return ('0'+x.toString(16)).slice(-2);}).join('');
+    }
+  }catch(e){}
+  return 'w'+cyrb(salt+p);
+}
+var mode='entrar';
+function show(m){
+  mode=m;var n=load().length;
+  $('lkTitle').textContent=m==='criar'?(n?'Criar segundo acesso':'Criar acesso'):'Entrar';
+  $('lkSub').textContent=m==='criar'?'Defina o e-mail e a senha de quem vai usar o planner.':'Use o e-mail e a senha que você criou.';
+  $('lkConfWrap').hidden=m!=='criar';$('lkBtn').textContent=m==='criar'?'Criar acesso':'Entrar';
+  $('lkPass').autocomplete=m==='criar'?'new-password':'current-password';
+  $('lkForgot').hidden=m==='criar';$('lkErr').textContent='';$('lkPass').value='';$('lkConf').value='';
+  lock.hidden=false;document.body.classList.add('locked');
+}
+function open(){lock.hidden=true;document.body.classList.remove('locked');addBtn();}
+function addBtn(){
+  if($('addAcc'))return;var foot=document.querySelector('.foot');if(!foot)return;
+  var b=document.createElement('button');b.id='addAcc';b.type='button';b.className='mini';b.textContent='Acesso: adicionar pessoa';
+  var o=document.createElement('button');o.type='button';o.className='mini';o.textContent='Sair';
+  b.onclick=function(){if(load().length>=MAX){b.textContent='Limite de '+MAX+' acessos';return;}show('criar');};
+  o.onclick=function(){ses(null);show('entrar');};
+  foot.appendChild(b);foot.appendChild(o);
+}
+f.addEventListener('submit',async function(e){
+  e.preventDefault();var em=$('lkEmail').value.trim().toLowerCase(),pw=$('lkPass').value,err=$('lkErr');err.textContent='';
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){err.textContent='Digite um e-mail válido.';return;}
+  var all=load();
+  if(mode==='criar'){
+    if(pw.length<6){err.textContent='A senha precisa ter pelo menos 6 caracteres.';return;}
+    if(pw!==$('lkConf').value){err.textContent='As senhas não são iguais.';return;}
+    if(all.some(function(a){return a.e===em;})){err.textContent='Esse e-mail já tem acesso.';return;}
+    if(all.length>=MAX){err.textContent='Limite de '+MAX+' acessos.';return;}
+    var salt=String(Math.random()).slice(2)+Date.now();
+    all.push({e:em,s:salt,h:await hash(pw,salt)});
+    if(!save(all)){err.textContent='Não foi possível salvar neste navegador.';return;}
+    ses(em);open();return;
+  }
+  var u=all.filter(function(a){return a.e===em;})[0];
+  if(!u||(await hash(pw,u.s))!==u.h){err.textContent='E-mail ou senha incorretos.';return;}
+  ses(em);open();
+});
+$('lkForgot').addEventListener('click',function(){
+  var t=window.prompt?null:null;
+  var err=$('lkErr');
+  if(!$('lkForgot').dataset.armed){$('lkForgot').dataset.armed='1';$('lkForgot').textContent='Confirmar: apagar os acessos (os dados ficam)';return;}
+  try{localStorage.removeItem(KEY);}catch(e){}
+  $('lkForgot').dataset.armed='';$('lkForgot').textContent='Esqueci a senha';show('criar');
+});
+var all=load();
+if(all.length===0)show('criar');
+else if(ses()&&all.some(function(a){return a.e===ses();}))open();
+else show('entrar');
+})();
+</script>
 </body></html>
